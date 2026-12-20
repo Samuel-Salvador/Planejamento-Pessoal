@@ -6,6 +6,7 @@ public record CompanyAliasUpdateDTO(
         @NotBlank
         String rawName,
         @NotBlank
-        String displayName
+        String displayName,
+        String defaultCategory
 ) {
 }

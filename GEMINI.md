@@ -37,10 +37,12 @@ A aplicação segue uma arquitetura em camadas bem definida:
 
 ```text
 com.planejamentopessoal.app/
-├── controllers/          # Endpoints REST e controle de requisições/respostas HTTP
+├── controllers/          # Endpoints REST (Auth, Users, Transactions, CompanyAliases)
 ├── domains/
+│   ├── alias/            # Entidade CompanyAlias, Repository, Service e DTOs
+│   │   └── dto/          # CompanyAliasCreationDTO, CompanyAliasDTO, CompanyAliasUpdateDTO
 │   ├── transaction/      # Entidade Transaction, Repository, Service e DTOs
-│   │   └── dto/          # TransactionCreationDTO, TransactionDTO
+│   │   └── dto/          # TransactionCreationDTO, TransactionDTO, TransactionUpdateDTO
 │   └── user/             # Entidade User, Repository, Services e DTOs
 │       └── dto/          # AuthenticationDTO, UserCreationDTO, UserDTO, UserUpdateDTO
 └── infra/
@@ -65,8 +67,9 @@ com.planejamentopessoal.app/
 - O `TokenService` gera um token JWT assinado com chave secreta (`api.security.token.secret`), com validade de 2 horas e contendo a claim customizada `"id"` (ID do usuário).
 
 ### 2. Configuração de CORS (`SecurityConfigurations.java`)
-O método `corsConfigurationSource()` define os domínios autorizados a consumir a API:
-- `https://planejamento-pessoal.vercel.app` (Front-end em produção na Vercel).
+O método `corsConfigurationSource()` lê as origens permitidas via propriedade `app.cors.allowed-origins`, mantendo os ambientes separados:
+- **Desenvolvimento (`application-dev.properties`):** `http://localhost:3000,http://127.0.0.1:3000`
+- **Produção (`application-prod.properties`):** `https://planejamento-pessoal.vercel.app`
 - Métodos permitidos: `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS`.
 - `AllowCredentials: true`.
 
@@ -91,9 +94,10 @@ As tabelas são gerenciadas por scripts de migração SQL em `src/main/resources
 - Relacionamento `@ElementCollection` com a entidade `User`.
 - Armazena a lista de grupos de gastos cadastrados pelo usuário (ex: "Dia a dia", "Viagem", "Reforma").
 
-### 3. Tabela `transactions` (`V1` e `V3`)
+### 3. Tabela `transactions` (`V1`, `V3` e `V4`)
 - `id` (BIGSERIAL PRIMARY KEY)
-- `name` (VARCHAR(255))
+- `description` (VARCHAR(255) NOT NULL — renomeada de `name` em `V4`)
+- `company` (VARCHAR(255) NULL — adicionada em `V4`, opcional)
 - `date` (DATE)
 - `price` (DECIMAL(15,2))
 - `installments` (INT - Quantidade total de parcelas)
@@ -102,6 +106,14 @@ As tabelas são gerenciadas por scripts de migração SQL em `src/main/resources
 - `type` (VARCHAR(50) - 'Crédito', 'Débito' ou 'Pix')
 - `group_name` (VARCHAR(255))
 - `user_id` (BIGINT FOREIGN KEY REFERENCES `users(id)`)
+
+### 4. Tabela `company_aliases` (`V5` e `V6`)
+- `id` (BIGSERIAL PRIMARY KEY)
+- `user_id` (BIGINT NOT NULL FOREIGN KEY REFERENCES `users(id)` ON DELETE CASCADE)
+- `raw_name` (VARCHAR(255) NOT NULL — nome bruto vindo do CSV, ex.: `Ifood**acasadalu`)
+- `display_name` (VARCHAR(255) NOT NULL — nome amigável exibido como empresa, ex.: `A casa da Lu`)
+- `default_category` (VARCHAR(100) NULL — adicionada em `V6`, categoria padrão opcional aplicada na importação CSV, ex.: `Ifood`)
+- Constraint única: `uk_company_alias_user_raw (user_id, raw_name)`
 
 ---
 
@@ -117,6 +129,13 @@ As tabelas são gerenciadas por scripts de migração SQL em `src/main/resources
    - Para remover um grupo: envia o prefixo `"-"` (ex: `"-Viagem"`) no campo `transactionGroup`.
 4. **Grupo Padrão**:
    - Todo novo usuário é criado com o grupo `"Dia a dia"` por padrão.
+5. **Descrição e Empresa (`Transaction`)**:
+   - `description` é obrigatória (`@NotBlank`); `company` é opcional (strings vazias são normalizadas para `null`).
+6. **Apelidos de Empresas (`CompanyAliasService`)**:
+   - Cada usuário gerencia seus próprios mapeamentos `raw_name → display_name`, usados na importação de CSV.
+   - Validação de duplicidade **case-insensitive** por usuário (`IllegalArgumentException` → `400 Bad Request`).
+7. **Substituição Segura na Importação CSV (`TransactionService.deleteForCsvReplacement`)**:
+   - Ao substituir transações de um mês na importação, preserva parcelas geradas por compras anteriores (`current_installment > 1`) e transações não-crédito (Débito/Pix) quando `creditOnly=true`.
 
 ---
 
@@ -137,7 +156,16 @@ As tabelas são gerenciadas por scripts de migração SQL em `src/main/resources
 - `GET /transactions/{userId}/{month}/{year}`: Lista transações do ciclo da fatura do mês/ano (Protegido).
 - `GET /transactions/{userId}/{group}`: Lista transações filtradas por grupo específico (Protegido).
 - `POST /transactions`: Cria uma nova transação (e parcelas se aplicável) (Protegido).
+- `POST /transactions/batch`: Importa transações em lote (ex.: CSV) (Protegido).
+- `PUT /transactions/{id}`: Atualiza `description`, `company` e `category` de uma transação (Protegido).
 - `DELETE /transactions/{id}`: Remove a transação pelo ID (Protegido).
+- `DELETE /transactions/{userId}/{month}/{year}/replace?creditOnly=true`: Remove transações do mês para substituição via CSV, preservando parcelas anteriores e Débito/Pix (Protegido).
+
+### Apelidos de Empresas (`/company-aliases`)
+- `GET /company-aliases/{userId}`: Lista os apelidos cadastrados pelo usuário (Protegido).
+- `POST /company-aliases`: Cria um novo apelido (`rawName` → `displayName`) (Protegido).
+- `PUT /company-aliases/{id}`: Atualiza um apelido existente (Protegido).
+- `DELETE /company-aliases/{id}`: Remove um apelido pelo ID (Protegido).
 
 ### Documentação
 - `GET /swagger-ui.html`: Interface visual do Swagger para testar endpoints.
@@ -149,11 +177,14 @@ As tabelas são gerenciadas por scripts de migração SQL em `src/main/resources
 
 - **Perfil de Produção (`application-prod.properties`)**:
   - Ativado por `spring.profiles.active=prod` em `application.properties`.
-  - Conexão configurada via variável de ambiente `${DATABASE_URL}`.
+  - Conexão configurada via variável de ambiente `${DATABASE_URL}` (`ddl-auto=none`).
   - Secret do JWT configurado via `${JWT_SECRET}`.
+  - CORS restrito a `https://planejamento-pessoal.vercel.app`.
 - **Perfil de Desenvolvimento (`application-dev.properties`)**:
+  - Importa variáveis locais do arquivo `.env` via `spring.config.import=optional:file:.env[.properties]`.
   - Conexão local em `jdbc:postgresql://localhost:5432/planejamento-pessoal`.
   - Usuário e senha via `${POSTGRES_USERNAME}` e `${POSTGRES_PASSWORD}`.
+  - CORS restrito a `http://localhost:3000,http://127.0.0.1:3000`.
 
 ---
 

@@ -27,14 +27,23 @@ public class CompanyAlias {
     @Column(name = "display_name", nullable = false)
     private String displayName;
 
+    @Column(name = "default_category")
+    private String defaultCategory;
+
     public CompanyAlias(CompanyAliasCreationDTO dto) {
         this.userId = dto.userId();
         this.rawName = dto.rawName().trim();
         this.displayName = dto.displayName().trim();
+        this.defaultCategory = normalizeCategory(dto.defaultCategory());
     }
 
     public void update(CompanyAliasUpdateDTO dto) {
         this.rawName = dto.rawName().trim();
         this.displayName = dto.displayName().trim();
+        this.defaultCategory = normalizeCategory(dto.defaultCategory());
+    }
+
+    private static String normalizeCategory(String category) {
+        return (category == null || category.isBlank()) ? null : category.trim();
     }
 }

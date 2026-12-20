@@ -9,6 +9,7 @@ public record CompanyAliasCreationDTO(
         @NotBlank
         String rawName,
         @NotBlank
-        String displayName
+        String displayName,
+        String defaultCategory
 ) {
 }

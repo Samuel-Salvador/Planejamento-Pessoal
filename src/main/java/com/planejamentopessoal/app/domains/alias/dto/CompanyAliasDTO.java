@@ -6,9 +6,10 @@ public record CompanyAliasDTO(
         Long id,
         Long userId,
         String rawName,
-        String displayName
+        String displayName,
+        String defaultCategory
 ) {
     public CompanyAliasDTO(CompanyAlias alias) {
-        this(alias.getId(), alias.getUserId(), alias.getRawName(), alias.getDisplayName());
+        this(alias.getId(), alias.getUserId(), alias.getRawName(), alias.getDisplayName(), alias.getDefaultCategory());
     }
 }
