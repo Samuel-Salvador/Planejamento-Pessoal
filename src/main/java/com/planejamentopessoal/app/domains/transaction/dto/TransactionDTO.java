@@ -9,7 +9,8 @@ import java.time.LocalDate;
 public record TransactionDTO(
 
         Long id,
-        String name,
+        String description,
+        String company,
 
 
         LocalDate date,
@@ -32,6 +33,6 @@ public record TransactionDTO(
 ) {
 
     public TransactionDTO(Transaction transaction){
-        this(transaction.getId(), transaction.getName(),transaction.getDate(),transaction.getPrice(), transaction.getInstallments(), transaction.getCategory(), transaction.getType(), transaction.getGroup(), transaction.getCurrentInstallment(), transaction.getUserId());
+        this(transaction.getId(), transaction.getDescription(), transaction.getCompany(), transaction.getDate(),transaction.getPrice(), transaction.getInstallments(), transaction.getCategory(), transaction.getType(), transaction.getGroup(), transaction.getCurrentInstallment(), transaction.getUserId());
     }
 }

@@ -8,7 +8,9 @@ import java.time.LocalDate;
 
 public record TransactionCreationDTO(
         @NotBlank
-        String name,
+        String description,
+
+        String company,
 
         @NotNull
         LocalDate date,
@@ -29,6 +31,6 @@ public record TransactionCreationDTO(
 ) {
 
     public TransactionCreationDTO(Transaction transaction){
-        this(transaction.getName(),transaction.getDate(),transaction.getPrice(), transaction.getInstallments(), transaction.getCategory(), transaction.getType(), transaction.getGroup(), transaction.getUserId());
+        this(transaction.getDescription(),transaction.getCompany(),transaction.getDate(),transaction.getPrice(), transaction.getInstallments(), transaction.getCategory(), transaction.getType(), transaction.getGroup(), transaction.getUserId());
     }
 }
